@@ -222,7 +222,8 @@ jobs:
 - **Only what changed.** Pull Schema keeps the last commit synced; each run
   sends the SQL files changed since then. Migrations go one by one, in version
   order (`V2` before `V10`); in a state project the `CREATE` of an existing
-  object becomes the difference.
+  object becomes the difference, and the project's `.refactorlog` makes a
+  renamed column a rename, not a new column.
 - **The first run only marks the starting point** — it sends nothing. Align the
   model with the database first (import the project, or compare).
 - **What drops or changes what exists waits for review** (`additive: true`, the

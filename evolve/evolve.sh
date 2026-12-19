@@ -13,6 +13,8 @@
 #   PS_APPLY     true | false   default false = preview only (touches nothing)
 #   PS_ADDITIVE  true | false   default true  = whatever drops or changes what exists waits for review
 #   PS_BASE      commit to start from (default: the last commit synced, kept by Pull Schema)
+#   PS_REFACTORLOG  state projects: the SSDT .refactorlog (default: the first *.refactorlog in PS_PATH or a folder
+#                above it) — its column renames go first, so a renamed column is a rename, not a new column
 #
 # Needs the git history between the last synced commit and HEAD (actions/checkout with fetch-depth: 0).
 # The first run only marks the starting point (apply: true): align the model with the database first.
@@ -45,6 +47,8 @@ git rev-parse --git-dir >/dev/null 2>&1 || fail "Not a git repository: run after
 command -v python3 >/dev/null || fail "python3 is needed to read the server's answers."
 
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
+# Git for Windows: mktemp gives /tmp/…, which curl.exe cannot open (curl: (26)). Hand it a C:/… path.
+if command -v cygpath >/dev/null 2>&1; then tmp="$(cygpath -m "$tmp")"; fi
 json() { python3 -I -c 'import json,sys; d=json.load(open(sys.argv[1])); v=d
 for k in sys.argv[2].split("."): v=(v or {}).get(k) if isinstance(v,dict) else None
 print("" if v is None else (len(v) if isinstance(v,list) else v))' "$1" "$2" 2>/dev/null || true; }
@@ -122,6 +126,20 @@ else
 fi
 for x in "${apagados[@]+"${apagados[@]}"}"; do say "::warning::$x was removed from the repository — not dropped from the model automatically; drop it with a script, or on the screen."; done
 
+# the .refactorlog of a state project: in PS_PATH, or in a folder above it (SSDT keeps it next to the .sqlproj)
+refactorlog="${PS_REFACTORLOG:-}"
+if [ "$PS_KIND" = state ] && [ -z "$refactorlog" ]; then
+  topo="$(git rev-parse --show-toplevel)"; d="$(cd "$PS_PATH" && pwd)"
+  while :; do
+    refactorlog="$(find "$d" -maxdepth 1 -name '*.refactorlog' -print -quit 2>/dev/null)"
+    [ -n "$refactorlog" ] && break
+    [ "$d" = "$topo" ] || [ "$d" = / ] && break
+    d="$(dirname "$d")"
+  done
+fi
+[ -n "$refactorlog" ] && [ ! -f "$refactorlog" ] && fail "PS_REFACTORLOG: $refactorlog not found."
+if [ -n "$refactorlog" ] && command -v cygpath >/dev/null 2>&1; then refactorlog="$(cygpath -m "$refactorlog")"; fi
+
 # 3. send it: migrations one per call, in order; state files together, in pieces under the limit
 pecas=()
 if [ "${#enviar[@]}" -gt 0 ]; then
@@ -153,6 +171,10 @@ resumo "### Pull Schema — model $PS_MODEL, ${base:0:10} → ${head_sha:0:10}"
 for p in "${pecas[@]}"; do
   i=$((i+1))
   args=(-F "script=@$p;type=application/sql")
+  if [ "$PS_KIND" = state ]; then
+    args+=(-F modo=estado)                                       # many CREATEs on purpose: no "full script" warning
+    [ -n "$refactorlog" ] && args+=(-F "refactorlog=@$refactorlog;type=application/xml")
+  fi
   [ "$PS_ADDITIVE" = true ] && args+=(-F so_aditivo=1)
   if [ "$PS_APPLY" = true ]; then
     args+=(-F aplicar=1)
