@@ -102,6 +102,10 @@ if [ "$(git rev-parse "$base^{commit}" 2>/dev/null)" = "$head_sha" ]; then
 fi
 git cat-file -e "$base^{commit}" 2>/dev/null \
   || fail "Commit $base (the last one synced) is not in this checkout. Use actions/checkout with fetch-depth: 0."
+# The diff only goes FORWARD: a checkout behind the last synced commit (a stale clone, another branch) would send the
+# older files, and applying them would undo what is already in the model.
+git merge-base --is-ancestor "$base" "$head_sha" \
+  || fail "This checkout (${head_sha:0:10}) does not contain the last synced commit ${base:0:10}: it is behind it or on another branch. Update it (git pull) and run again."
 
 # 2. what changed in the folder since then
 : > "$tmp/mudou"
