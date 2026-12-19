@@ -16,7 +16,7 @@ inputs:
     description: Your Pull Schema address. Change it only for a self-hosted installation.
     default: https://pullschema.com
   path:
-    description: Folder in the repository with the SQL files (the database project, or the migrations folder).
+    description: "Folder in the repository with the SQL files (the database project, or the migrations folder). Several folders: one per line or comma-separated, sent in that order (e.g. dbo, Scripts/01-Triggers)."
     default: db
   kind:
     description: "'auto' (default), 'migrations' (one new file per change, e.g. Flyway V001__…) or 'state' (one CREATE per object, e.g. SSDT / .sqlproj)."
