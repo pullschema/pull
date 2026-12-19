@@ -194,6 +194,47 @@ If the model also changed in Pull Schema after the last delivery, the run stops
 with a conflict; `force: true` lets the repository file win. Before every apply
 the server saves the model's previous state as a version.
 
+## The way back from SQL scripts: database project → model
+
+A team that keeps the database as SQL — a database project (SSDT / `.sqlproj`,
+one `CREATE` per object) or a migrations folder (Flyway `V001__…`) — sends what
+it merged into the model with the `evolve` action. Same **WRITE** token.
+
+```yaml
+on:
+  push:
+    branches: [main]
+    paths: ['Database/**.sql']
+jobs:
+  evolve:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }      # the history since the last synced commit
+      - uses: pullschema/pull/evolve@v1
+        with:
+          token: ${{ secrets.PULLSCHEMA_WRITE_TOKEN }}
+          model: 42
+          path: Database
+          apply: true                 # false = preview only
+```
+
+- **Only what changed.** Pull Schema keeps the last commit synced; each run
+  sends the SQL files changed since then. Migrations go one by one, in version
+  order (`V2` before `V10`); in a state project the `CREATE` of an existing
+  object becomes the difference.
+- **The first run only marks the starting point** — it sends nothing. Align the
+  model with the database first (import the project, or compare).
+- **What drops or changes what exists waits for review** (`additive: true`, the
+  default): DROP, rename, type, nullability, primary key. New tables, columns,
+  keys and indexes go in. `additive: false` applies everything.
+- **A file removed from the repository never drops anything by itself**: the run
+  warns, and the drop is made with a script or on the screen.
+- Running it again is harmless: what is already in the model is skipped.
+
+Outputs: `result` (`marked`, `unchanged`, `preview`, `applied`), `changes`,
+`applied`, `pending`.
+
 ## Two rules
 
 - **Do not edit a migration after it ran.** Flyway checks the checksum of every
@@ -210,6 +251,9 @@ the server saves the model's previous state as a version.
 Set `PS_TOKEN`, `PS_MODEL` (and optionally `PS_URL`, `PS_PATH`, `PS_DIALECT`,
 `PS_MODE`, `PS_FORCE`, `PS_LAYOUT`) and run it — GitLab, Azure DevOps, Jenkins. The
 [help page](https://pullschema.com/en/ajuda/git) has a ready GitLab CI job.
+`evolve/evolve.sh` works the same way (`bash`, `curl`, `git`, `python3`): set
+`PS_TOKEN`, `PS_MODEL`, `PS_PATH` (and optionally `PS_KIND`, `PS_APPLY`,
+`PS_ADDITIVE`, `PS_BASE`) after a checkout with the full history.
 
 ## Security
 

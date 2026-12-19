@@ -1,0 +1,62 @@
+name: Pull Schema — evolve
+description: Bring into the Pull Schema model what the team merged into the database project — new migrations, or the changed CREATE of each object (SSDT). Needs a WRITE token tied to one model.
+author: Pull Schema
+branding:
+  icon: git-merge
+  color: red
+
+inputs:
+  token:
+    description: Pull Schema WRITE token (store it as a secret), tied to this one model. A regular read-only token is refused.
+    required: true
+  model:
+    description: The model id — the number in the model's address.
+    required: true
+  url:
+    description: Your Pull Schema address. Change it only for a self-hosted installation.
+    default: https://pullschema.com
+  path:
+    description: Folder in the repository with the SQL files (the database project, or the migrations folder).
+    default: db
+  kind:
+    description: "'auto' (default), 'migrations' (one new file per change, e.g. Flyway V001__…) or 'state' (one CREATE per object, e.g. SSDT / .sqlproj)."
+    default: auto
+  apply:
+    description: "'false' = preview only, nothing changes. 'true' = apply (the model is saved as a version first). The first run with 'true' only marks the starting point."
+    default: 'false'
+  additive:
+    description: "'true' (default) = whatever drops or changes what exists (DROP, rename, type, nullability, PK, a fixed FK) waits for review in Pull Schema. 'false' = apply everything."
+    default: 'true'
+  base:
+    description: Commit to start from. Default = the last commit synced, which Pull Schema keeps.
+    default: ''
+
+outputs:
+  result:
+    description: "'marked' (first run), 'unchanged', 'preview' or 'applied'."
+    value: ${{ steps.evolve.outputs.result }}
+  changes:
+    description: Changes found in the scripts.
+    value: ${{ steps.evolve.outputs.changes }}
+  applied:
+    description: Changes applied to the model.
+    value: ${{ steps.evolve.outputs.applied }}
+  pending:
+    description: Changes waiting for review (additive mode).
+    value: ${{ steps.evolve.outputs.pending }}
+
+runs:
+  using: composite
+  steps:
+    - id: evolve
+      shell: bash
+      env:
+        PS_TOKEN: ${{ inputs.token }}
+        PS_MODEL: ${{ inputs.model }}
+        PS_URL: ${{ inputs.url }}
+        PS_PATH: ${{ inputs.path }}
+        PS_KIND: ${{ inputs.kind }}
+        PS_APPLY: ${{ inputs.apply }}
+        PS_ADDITIVE: ${{ inputs.additive }}
+        PS_BASE: ${{ inputs.base }}
+      run: bash "$GITHUB_ACTION_PATH/evolve.sh"
