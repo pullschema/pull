@@ -20,6 +20,10 @@
 #
 # Needs the git history between the last synced commit and HEAD (actions/checkout with fetch-depth: 0).
 # The first run only marks the starting point (apply: true): align the model with the database first.
+# HEAD becomes the last synced commit only when nothing is left waiting for review. While something waits, the next
+# run starts from the same commit and sends those files again (what already went in is skipped), so the pending change
+# shows up every run until the DBA decides: accept it in Pull Schema (the model's compare / evolve), run with
+# additive: false, or change the repository.
 #
 # Exit codes: 0 = done (applied, previewed or nothing to do), 1 = refused (bad token, missing history, server error).
 set -euo pipefail
@@ -179,7 +183,7 @@ if [ "${#pecas[@]}" -eq 0 ]; then
   out result unchanged; exit 0
 fi
 
-total=0; aplicadas=0; pendentes=0; i=0
+total=0; aplicadas=0; pendentes=0; i=0; marcado=false
 resumo "### Pull Schema — model $PS_MODEL, ${base:0:10} → ${head_sha:0:10}"
 for p in "${pecas[@]}"; do
   i=$((i+1))
@@ -191,12 +195,15 @@ for p in "${pecas[@]}"; do
   [ "$PS_ADDITIVE" = true ] && args+=(-F so_aditivo=1)
   if [ "$PS_APPLY" = true ]; then
     args+=(-F aplicar=1)
-    [ "$i" -eq "${#pecas[@]}" ] && args+=(-F "commit=$head_sha")   # the commit is marked only when everything went in
+    # the commit goes with the last piece, and only if no earlier piece left something waiting for review; the server
+    # also refuses to mark it when this piece leaves something waiting (commit_marcado: false)
+    [ "$i" -eq "${#pecas[@]}" ] && [ "$pendentes" -eq 0 ] && args+=(-F "commit=$head_sha")
   fi
   code=$(chama "$tmp/r$i" "${args[@]}")
   [ "$code" = 200 ] || recusa "$code" "$tmp/r$i"
   m=$(json "$tmp/r$i" mudancas); a=$(json "$tmp/r$i" aplicadas); w=$(json "$tmp/r$i" aguardando_revisao); av=$(json "$tmp/r$i" avisos)
   total=$((total + ${m:-0})); aplicadas=$((aplicadas + ${a:-0})); pendentes=$((pendentes + ${w:-0}))
+  [ "$(json "$tmp/r$i" commit_marcado)" = True ] && marcado=true
   nome="$p"; case "$p" in "$tmp"/*) nome="piece $i of ${#pecas[@]}" ;; esac
   say "$nome: ${m:-0} change(s)$([ "$PS_APPLY" = true ] && echo ", ${a:-0} applied"), ${w:-0} waiting for review, ${av:-0} warning(s)."
   python3 -I -c 'import json,sys; d=json.load(open(sys.argv[1]))
@@ -206,12 +213,19 @@ for w in d.get("avisos",[]): print("  ! "+w)' "$tmp/r$i" | tee -a "${GITHUB_STEP
 done
 
 out changes "$total"; out applied "$aplicadas"; out pending "$pendentes"
-if [ "$PS_APPLY" = true ]; then
-  say "Model $PS_MODEL: $aplicadas change(s) applied, $pendentes waiting for review. Synced up to ${head_sha:0:10}; the previous state was saved as a version."
+if [ "$PS_APPLY" = true ] && [ "$marcado" = true ]; then
+  say "Model $PS_MODEL: $aplicadas change(s) applied. Synced up to ${head_sha:0:10}; the previous state was saved as a version."
+  out result applied
+elif [ "$PS_APPLY" = true ]; then
+  say "Model $PS_MODEL: $aplicadas change(s) applied, $pendentes waiting for review. NOT synced: ${base:0:10} stays the last synced commit, so the next run sends these files again and the pending changes come back until someone decides."
   out result applied
 else
   say "Preview only — $total change(s) would go in, $pendentes would wait for review. Set apply: true to apply."
   out result preview
 fi
-[ "$pendentes" -gt 0 ] && say "::notice::$pendentes change(s) wait for review: they drop or change what exists. Review them in Pull Schema, or run again with additive: false."
+out synced "$marcado"
+if [ "$pendentes" -gt 0 ]; then
+  say "::notice::$pendentes change(s) wait for review: they drop or change what exists. Review them in Pull Schema: open model $PS_MODEL, Compare / evolve, paste the files listed above and apply what you accept — or run once with additive: false. To keep the model as it is, change the repository instead."
+  resumo "**$pendentes change(s) wait for review** — in Pull Schema, model $PS_MODEL → Compare / evolve (or run with \`additive: false\`). Until then the commit is not marked as synced."
+fi
 exit 0

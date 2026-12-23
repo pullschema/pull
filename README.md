@@ -227,14 +227,20 @@ jobs:
 - **The first run only marks the starting point** — it sends nothing. Align the
   model with the database first (import the project, or compare).
 - **What drops or changes what exists waits for review** (`additive: true`, the
-  default): DROP, rename, type, nullability, primary key. New tables, columns,
-  keys and indexes go in. `additive: false` applies everything.
+  default): DROP, rename, type, nullability, primary key, a foreign key's
+  ON DELETE / ON UPDATE rule. New tables, columns, keys and indexes go in.
+  `additive: false` applies everything.
+- **A pending change is never lost.** While something waits for review, the
+  commit is not marked as synced: the next run sends the same files again (what
+  already went in is skipped) and the change shows up until someone decides —
+  accept it in Pull Schema (the model's *Compare / evolve*), run with
+  `additive: false`, or change the repository.
 - **A file removed from the repository never drops anything by itself**: the run
   warns, and the drop is made with a script or on the screen.
 - Running it again is harmless: what is already in the model is skipped.
 
 Outputs: `result` (`marked`, `unchanged`, `preview`, `applied`), `changes`,
-`applied`, `pending`.
+`applied`, `pending`, `synced` (`true` when the commit was marked as synced).
 
 ## Two rules
 

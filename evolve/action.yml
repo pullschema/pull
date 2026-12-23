@@ -44,6 +44,9 @@ outputs:
   pending:
     description: Changes waiting for review (additive mode).
     value: ${{ steps.evolve.outputs.pending }}
+  synced:
+    description: "'true' when this commit became the last synced one (nothing left waiting for review)."
+    value: ${{ steps.evolve.outputs.synced }}
 
 runs:
   using: composite
